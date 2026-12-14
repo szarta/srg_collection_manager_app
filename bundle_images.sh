@@ -1,16 +1,22 @@
 #!/bin/bash
-# Bundle mobile-optimized card images with the app
+# Bundle mobile-optimized card images with the app.
+#
+# Images come from get-diced's cards/images/mobile; the manifest is the one
+# get-diced's build publishes (site/out/api/images/manifest.json), so run
+# `invoke build` in get-diced first.
 
-BACKEND_DIR="${BACKEND_DIR:-$HOME/data/srg_card_search_website/backend/app}"
-IMAGE_SOURCE_DIR="$BACKEND_DIR/images"
+GET_DICED_DIR="${GET_DICED_DIR:-$HOME/data/srg_card_search_website}"
+IMAGE_SOURCE_DIR="${IMAGE_SOURCE_DIR:-$GET_DICED_DIR/cards/images}"
+MANIFEST="${MANIFEST:-$GET_DICED_DIR/site/out/api/images/manifest.json}"
 ASSETS_DIR="app/src/main/assets"
 
 echo "Bundling card images from: $IMAGE_SOURCE_DIR"
 echo "Target directory: $ASSETS_DIR"
 
-# Generate manifest first
-echo "Generating image manifest..."
-python3 "$BACKEND_DIR/generate_image_manifest.py"
+if [ ! -f "$MANIFEST" ]; then
+    echo "ERROR: image manifest not found at $MANIFEST (run 'invoke build' in get-diced)"
+    exit 1
+fi
 
 # Remove old thumbnails/fullsize if they exist
 rm -rf "$ASSETS_DIR/thumbnails" "$ASSETS_DIR/fullsize"
@@ -37,7 +43,7 @@ fi
 
 # Copy manifest
 echo "Copying image manifest..."
-cp "$BACKEND_DIR/images_manifest.json" "$ASSETS_DIR/images_manifest.json"
+cp "$MANIFEST" "$ASSETS_DIR/images_manifest.json"
 echo "✓ Copied images_manifest.json"
 
 echo ""

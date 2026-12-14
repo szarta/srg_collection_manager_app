@@ -199,7 +199,7 @@ CREATE TABLE folder_cards (
 
 2. **Bundle Images** (optional, images already bundled):
    ```bash
-   IMAGE_SOURCE_DIR=~/data/srg_card_search_website/backend/app/images ./bundle_images.sh
+   ./bundle_images.sh   # cards/images and the built manifest from ~/data/srg_card_search_website (run `invoke build` there first)
    ```
 
 3. **Build**:
