@@ -13,11 +13,14 @@ from credits import *
 import draw_card as d
 
 OUT, CROPS, FILES = sys.argv[1].rstrip("/") + "/", sys.argv[2].rstrip("/") + "/", sys.argv[3:]
-RENAME = {"Val Lomax": "Val Tarroza"}                   # corrected by Brandon in the first review
+# one spelling per artist, as Brandon decided (the first from his review, the rest printed so on cards)
+RENAME = {"Val Lomax": "Val Tarroza", "Kolesnik": "Alina Kolesnik", "Mike Denoya": "Michael Denoya",
+          "Greg Shockley": "Gregory Shockley", "Jyreme McMillen": "Jyreme McMillon",
+          "Roval Tarroza": "Roval & Val Tarroza"}       # a collaboration of the two
 # answers that the pictures seem to contradict: name -> (year, artist) suggested
 AGAIN = json.load(open(HERE + "again.json"))
 C, _ = d.load(); card = {c["db_uuid"]: c for c in C}
-R, N, T = k.load(), [n for n in k.artists() if n not in RENAME], truth()
+R, N, T = k.load(), k.artists(), truth()     # match the names as printed; RENAME then gives the agreed spelling
 DG = json.load(open(HERE + "reads/year_digits.json"))["years"]
 NM = json.load(open(HERE + "reads/artist_names.json")); NM, FOUND = NM["names"], NM["found"]
 
@@ -27,7 +30,7 @@ ANS = {}
 RANK = {"artist": 0, "year": 0, "sample": 0, "again": 1, "recheck": 2}
 for _, _, _, r in sorted((RANK.get(r["section"], 3), i, j, r) for i, f in enumerate(FILES) for j, r in enumerate(csv.DictReader(open(f)))):
     if r["section"] != "new": ANS[r["db_uuid"]] = r
-read = {u: k.decide(r, N + list(RENAME)) for u, r in R.items() if u in card}
+read = {u: k.decide(r, N, RENAME) for u, r in R.items() if u in card}
 fixn = lambda a: RENAME.get(a, a)
 done = {}                                               # uuid -> (year, credit, artist, partner, source)
 for u, r in read.items():
@@ -103,7 +106,7 @@ if __name__ == "__main__":
             ["again", "Second look", "The picture seems to say something else than your answer on these. My suggestion is filled in; change it back if you were right.", again],
             ["artist", "Artist to check", "Grouped by my best guess. Fix the wrong ones, then mark the group OK.", art],
             ["year", "Year to check", "The artist is settled on these. Only the year needs you.", yr]]
-    json_ = json.dumps(dict(secs=secs, new=[], names=sorted(N)))
+    json_ = json.dumps(dict(secs=secs, new=[], names=sorted({RENAME.get(n, n) for n in N})))
     open(OUT + "review.html", "w").write(open(HERE + "review.html").read().replace("/*DATA*/null", json_.replace("</", "<\\/")))
     with open(HERE + "results.csv", "w", newline="") as f:
         w = csv.writer(f); w.writerow(["db_uuid", "name", "number", "year", "credit", "artist", "partner", "source"])

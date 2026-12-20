@@ -50,8 +50,11 @@ def artists():
     return sorted({a for _, a in truth().values() if a and "(" not in a} | set(EXTRA))
 
 
-def decide(reads, names):
-    """(year, year sure, credit, credit sure, holder) from a card's readings."""
+def decide(reads, names, alias=None):
+    """(year, year sure, credit, credit sure, holder) from a card's readings.
+
+    alias maps a printed variant to the agreed spelling, so the two are one artist, not rivals."""
+    alias = alias or {}
     v = [r for r in reads.values() if r["kind"]]
     W = collections.Counter(); n = collections.Counter()
     for r in v:
@@ -64,7 +67,13 @@ def decide(reads, names):
     for r in v:
         if r["kind"] == "none":
             votes["", "none"] += 1; good["", "none"] += 1; continue
-        (s, a), (s2, _) = match(r["name"], names)
+        if alias:      # best score per artist, so a variant is never its own artist's rival
+            best_of = {}
+            for n in names:
+                best_of[alias.get(n, n)] = max(best_of.get(alias.get(n, n), 0), match(r["name"], [n, n])[0][0])
+            (s, a), (s2, _) = sorted(((v, n) for n, v in best_of.items()), reverse=True)[:2]
+        else:
+            (s, a), (s2, _) = match(r["name"], names)
         if s >= .6:
             votes[a, r["kind"]] += s; good[a, r["kind"]] += s >= .9 and s - s2 >= .15
     if not votes:
