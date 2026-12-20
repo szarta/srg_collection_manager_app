@@ -1,0 +1,59 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Card credits to check</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;background:#15171b;color:#eceef1;font:16px/1.45 system-ui,sans-serif}
+header{position:sticky;top:0;z-index:5;background:#1d2026;border-bottom:1px solid #3a3f49;padding:10px 20px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+h1{font-size:18px;margin:0}main{max-width:1180px;margin:0 auto;padding:16px 20px 120px}
+h2{margin:36px 0 2px;font-size:22px}h3{margin:26px 0 8px;font-size:17px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}p{margin:2px 0 10px;color:#b9bec8}
+button,input,select{font:inherit;color:inherit;background:#2a2e36;border:1px solid #565d6b;border-radius:6px;padding:6px 10px}
+button{cursor:pointer}button:hover{background:#383d48}:focus-visible{outline:3px solid #fff;outline-offset:1px}
+.row{border:1px solid #363b45;border-radius:8px;padding:10px;margin:0 0 10px;background:#1b1e23}
+.row img{display:block;width:100%;max-width:960px;height:auto;margin-bottom:4px;}
+.f{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}.n{font-weight:600;min-width:220px}
+.check{border:3px solid #fff;background:#000;font-weight:700}
+.row.ok{opacity:.55}.row.ok .b::before{content:"✓ "}.row.no .b2::before{content:"✓ "}
+input.a{width:230px}progress{width:200px;height:14px}.wide{margin-left:auto}label{display:flex;gap:6px;align-items:center}
+</style>
+<header><h1>Card credits to check</h1><progress id="pr"></progress><span id="ct"></span>
+<label><input type="checkbox" id="hide"> Hide finished</label><button id="save" class="wide">Download my answers</button></header>
+<main><p>Boxes with a thick white border are the part I'm unsure of. Press Enter in a box to mark that card OK and go to the next one. Your answers are kept in this browser, so you can stop and come back.</p><div id="m"></div></main>
+<datalist id="names"></datalist>
+<script>
+const D=/*DATA*/null,K="srg-credits-v1";let S={};try{S=JSON.parse(localStorage.getItem(K))||{}}catch(e){}
+const $=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e};
+const keep=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}count()};
+const all=[];let hide=document.getElementById("hide");
+function count(){const n=all.filter(r=>S[r.key]&&S[r.key].st).length;pr.max=all.length;pr.value=n;ct.textContent=n+" of "+all.length+" done"}
+const pr=document.getElementById("pr"),ct=document.getElementById("ct"),m=document.getElementById("m");
+D.names.forEach(n=>names.append($("option",{value:n})));
+const pics=id=>[$("img",{className:"c",src:"img/"+id+"_color.webp",loading:"lazy",alt:"Copyright line, colour"}),$("img",{className:"d",src:"img/"+id+"_dark.webp",loading:"lazy",alt:"Copyright line, watermark faded"})];
+function wire(el,r,vals){r.el=el;all.push(r);
+ r.mark=(st)=>{S[r.key]=Object.assign({st},vals());paint();keep()};
+ r.undo=()=>{delete S[r.key];paint();keep()};
+ const paint=r.paint=()=>{const s=S[r.key]||{};el.classList.toggle("ok",s.st=="ok");el.classList.toggle("no",s.st=="unreadable");const u=el.querySelector(".undo");if(u)u.hidden=!s.st;el.hidden=hide.checked&&!!s.st};
+ el.addEventListener("input",()=>{const s=S[r.key];S[r.key]=Object.assign({st:s&&s.st||""},vals());keep()});
+ el.addEventListener("keydown",e=>{if(e.key=="Enter"&&e.target.tagName!="BUTTON"){e.preventDefault();r.mark("ok");const i=all.indexOf(r),n=all.slice(i+1).find(x=>!(S[x.key]&&S[x.key].st));if(n){n.el.scrollIntoView({block:"center"});(n.el.querySelector(".check")||n.el.querySelector("input")).focus({preventScroll:true})}}});paint()}
+function cardRow(r,sec){r.key=sec+":"+r.id;const s=S[r.key]||{};
+ const y=$("select",{ariaLabel:"Year"});y.append($("option",{value:"",textContent:"year?"}));for(let i=2010;i<=2026;i++)y.append($("option",{value:i,textContent:i}));y.value=s.year??r.year;
+ const k=$("select",{ariaLabel:"Credit"});[["Illustrated","Illustrated by"],["Photo","Photo by"],["none","No artist printed"]].forEach(([v,t])=>k.append($("option",{value:v,textContent:t})));k.value=s.kind??r.kind;
+ const a=$("input",{className:"a",value:s.artist??r.artist,placeholder:"artist",ariaLabel:"Artist"});a.setAttribute("list","names");
+ if(r.cy)y.classList.add("check");if(r.ca)a.classList.add("check");
+ const b=$("button",{className:"b",textContent:"OK",onclick:()=>r.mark("ok")}),b2=$("button",{className:"b2",textContent:"Can't read",onclick:()=>r.mark("unreadable")});
+ const what=r.was?r.was:r.cy&&r.ca?"check year and artist":r.cy?"check year":r.ca?"check artist":"";
+ const el=$("div",{className:"row"},...pics(r.id),$("div",{className:"f"},$("span",{className:"n",textContent:r.name+"  "+r.num}),y,k,a,b,b2,$("button",{className:"undo",textContent:"Undo",title:"Clear this answer",onclick:()=>r.undo()}),$("span",{textContent:what+(r.holder?" · partner: "+r.holder:"")})));
+ wire(el,r,()=>({year:y.value,kind:k.value,artist:k.value=="none"?"":a.value.trim()}));return el}
+if(D.new.length)m.append($("h2",{textContent:"New artist names ("+D.new.length+")"}),$("p",{textContent:"Artists you haven't typed yet. Check each spelling once; a correction here applies to all of that artist's cards."}));
+D.new.forEach(r=>{r.key="new:"+r.name;r.type="new";const a=$("input",{className:"a check",value:(S[r.key]||{}).artist??r.name,ariaLabel:"Artist name"});
+ const el=$("div",{className:"row"},...pics(r.id),$("div",{className:"f"},a,$("button",{className:"b",textContent:"OK",onclick:()=>r.mark("ok")}),$("button",{className:"undo",textContent:"Undo",title:"Clear this answer",onclick:()=>r.undo()}),$("span",{textContent:r.n+(r.n==1?" card":" cards")})));wire(el,r,()=>({artist:a.value.trim()}));m.append(el)});
+D.secs.forEach(([sec,t,p,rows])=>{const si=sec=="artist"?0:sec=="year"?1:2;m.append($("h2",{textContent:t+" ("+rows.length+")"}),$("p",{textContent:p}));let g=null,list=[];
+ rows.forEach(r=>{const lab=si==0?(r.artist||(r.kind=="none"?"No artist printed":"No guess")):si==1?(r.year||"No usable year"):null;
+  if(lab!==null&&lab!==g){g=lab;const mine=list=[];m.append($("h3",{},$("span",{textContent:lab+" ("+rows.filter(x=>(si==0?(x.artist||(x.kind=="none"?"No artist printed":"No guess")):(x.year||"No usable year"))==lab).length+")"}),...(lab.startsWith("No ")?[]:[$("button",{textContent:si==0?"Mark the rest OK (skips cards with an unsure year)":"Mark the rest of this group OK",onclick:()=>mine.forEach(x=>{if(!(S[x.key]&&S[x.key].st)){if(!x.el.querySelector("select").value||si==0&&x.cy)return;x.mark("ok")}})})])))}
+  r.type=sec;const el=cardRow(r,sec);list.push(r);m.append(el)})});
+hide.onchange=()=>all.forEach(r=>r.paint());
+document.getElementById("save").onclick=()=>{const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';const L=[["section","db_uuid","name","status","year","credit","artist"].join()];
+ all.forEach(r=>{const s=S[r.key];if(s&&s.st)L.push([r.type,r.type=="new"?"":r.id,r.name,s.st,s.year,s.kind,s.artist].map(q).join())});
+ const have=new Set(all.map(r=>r.key));for(const k in S){const s=S[k],i=k.indexOf(":"),t=k.slice(0,i);if(!have.has(k)&&s.st&&t!="new")L.push([t,k.slice(i+1),"",s.st,s.year,s.kind,s.artist].map(q).join())}
+ const a=$("a",{href:URL.createObjectURL(new Blob([L.join("\n")+"\n"],{type:"text/csv"})),download:"srg_credits_review_answers.csv"});document.body.append(a);a.click();a.remove()};
+count();
+</script></html>

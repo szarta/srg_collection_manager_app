@@ -40,3 +40,8 @@ keystore.properties
 app/src/main/assets/thumbnails/
 app/src/main/assets/fullsize/
 app/src/main/assets/mobile/
+
+# card drawing and credits work: regenerable or too big for git
+__pycache__/
+card_frames/mockup*.png
+credits_ocr/reads/
