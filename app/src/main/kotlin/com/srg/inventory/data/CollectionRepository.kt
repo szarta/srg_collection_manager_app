@@ -38,7 +38,8 @@ class CollectionRepository(
         return folder
     }
 
-    suspend fun updateFolder(folder: Folder) = folderDao.updateFolder(folder)
+    suspend fun updateFolder(folder: Folder) =
+        folderDao.updateFolder(folder.copy(updatedAt = System.currentTimeMillis()))
 
     suspend fun deleteFolder(folder: Folder) {
         if (folder.isDefault) {
@@ -164,8 +165,8 @@ class CollectionRepository(
         if (quantity <= 0) {
             folderCardDao.removeCardFromFolder(folderId, cardUuid)
         } else {
-            val existsInFolder = folderCardDao.isCardInFolder(folderId, cardUuid)
-            if (existsInFolder) {
+            // A non-foil row, even a removed one (quantity 0), is updated in place
+            if (folderCardDao.getQuantityInFolder(folderId, cardUuid) != null) {
                 folderCardDao.updateQuantity(folderId, cardUuid, quantity)
             } else {
                 val folderCard = FolderCard(
@@ -187,7 +188,9 @@ class CollectionRepository(
         cardUuid: String,
         quantity: Int? = null
     ) {
-        val currentQuantity = quantity ?: folderCardDao.getQuantityInFolder(fromFolderId, cardUuid) ?: 1
+        val currentQuantity = quantity
+            ?: folderCardDao.getQuantityInFolder(fromFolderId, cardUuid)?.takeIf { it > 0 }
+            ?: 1
 
         // Remove from source folder
         folderCardDao.removeCardFromFolder(fromFolderId, cardUuid)

@@ -256,11 +256,13 @@ class CardSyncRepository(private val context: Context) {
                 }
             }
 
-            // Restore folder_cards from backup (only for cards that still exist)
+            // Restore folder_cards from backup (only for cards that still exist).
+            // Every column, so foil copies stay separate rows and updated_at and
+            // removed rows (quantity 0, kept for sync) survive the card refresh.
             Log.d(TAG, "Restoring folder_cards...")
             userDb.execSQL("""
-                INSERT OR REPLACE INTO folder_cards (folder_id, card_uuid, quantity, added_at)
-                SELECT fcb.folder_id, fcb.card_uuid, fcb.quantity, fcb.added_at
+                INSERT OR REPLACE INTO folder_cards (folder_id, card_uuid, foil, quantity, added_at, updated_at)
+                SELECT fcb.folder_id, fcb.card_uuid, fcb.foil, fcb.quantity, fcb.added_at, fcb.updated_at
                 FROM folder_cards_backup fcb
                 INNER JOIN cards c ON fcb.card_uuid = c.db_uuid
             """)

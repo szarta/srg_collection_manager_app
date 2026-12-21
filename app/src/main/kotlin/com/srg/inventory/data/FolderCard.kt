@@ -11,7 +11,7 @@ import androidx.room.Index
  */
 @Entity(
     tableName = "folder_cards",
-    primaryKeys = ["folder_id", "card_uuid"],
+    primaryKeys = ["folder_id", "card_uuid", "foil"],
     foreignKeys = [
         ForeignKey(
             entity = Folder::class,
@@ -38,9 +38,18 @@ data class FolderCard(
     @ColumnInfo(name = "card_uuid")
     val cardUuid: String,
 
+    // Foil copies are their own row; foil never gets its own db_uuid.
+    @ColumnInfo(name = "foil")
+    val foil: Boolean = false,
+
+    // 0 means removed: the row stays as a tombstone so the removal can sync.
     @ColumnInfo(name = "quantity")
     val quantity: Int = 1,
 
     @ColumnInfo(name = "added_at")
-    val addedAt: Long = System.currentTimeMillis()
+    val addedAt: Long = System.currentTimeMillis(),
+
+    // When the count last changed; sync compares it (last writer wins).
+    @ColumnInfo(name = "updated_at")
+    val updatedAt: Long = System.currentTimeMillis()
 )

@@ -24,5 +24,13 @@ data class Folder(
     val displayOrder: Int = 0,
 
     @ColumnInfo(name = "created_at")
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+
+    // When the folder last changed; sync compares it (last writer wins).
+    @ColumnInfo(name = "updated_at")
+    val updatedAt: Long = System.currentTimeMillis(),
+
+    // A deleted folder is kept as a tombstone so the delete can sync.
+    @ColumnInfo(name = "deleted")
+    val deleted: Boolean = false
 )

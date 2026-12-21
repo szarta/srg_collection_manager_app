@@ -29,6 +29,12 @@ class Converters {
  * Database for user's card collection and wishlist
  * Version 2: Added folder-based collection system
  * Version 3: Added deckbuilding system
+ * Version 4: Related finishes and related cards
+ * Version 5: Collection sync groundwork: foil copies, updated_at, and tombstones
+ *            (folder_cards.quantity = 0, folders.deleted = 1) so deletes can sync.
+ *            A fresh install copies the bundled cards_initial.db (v4 tables, no Room
+ *            version) and takes Room's create path, which never runs migrations, so
+ *            the prepackaged-database callback applies the same change first.
  */
 @Database(
     entities = [
@@ -42,7 +48,7 @@ class Converters {
         CardRelatedFinish::class,
         CardRelatedCard::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 @androidx.room.TypeConverters(Converters::class)
@@ -252,24 +258,77 @@ abstract class UserCardDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(database: SupportSQLiteDatabase) = upgradeCollectionTo5(database)
+        }
+
+        /**
+         * A fresh install: the bundled database's collection tables are still v4. This runs on
+         * the copied asset before Room checks its schema.
+         */
+        private val UPGRADE_BUNDLED_DB = object : RoomDatabase.PrepackagedDatabaseCallback() {
+            override fun onOpenPrepackagedDatabase(db: SupportSQLiteDatabase) {
+                if (!hasColumn(db, "folder_cards", "foil")) upgradeCollectionTo5(db)
+            }
+        }
+
+        private fun hasColumn(db: SupportSQLiteDatabase, table: String, column: String): Boolean =
+            db.query("PRAGMA table_info($table)").use { c ->
+                val name = c.getColumnIndexOrThrow("name")
+                generateSequence { if (c.moveToNext()) c.getString(name) else null }.any { it == column }
+            }
+
+        /** v4 -> v5 collection tables: foil, updated_at, and tombstones. */
+        fun upgradeCollectionTo5(database: SupportSQLiteDatabase) {
+            database.execSQL("ALTER TABLE folders ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0")
+            database.execSQL("UPDATE folders SET updated_at = created_at")
+            database.execSQL("ALTER TABLE folders ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0")
+
+            // folder_cards gains foil and updated_at, and foil joins the primary key,
+            // so the table is rebuilt.
+            database.execSQL(FOLDER_CARDS_V5.replace("folder_cards", "folder_cards_new"))
+            database.execSQL("""
+                INSERT INTO folder_cards_new (folder_id, card_uuid, foil, quantity, added_at, updated_at)
+                SELECT folder_id, card_uuid, 0, quantity, added_at, added_at FROM folder_cards
+            """)
+            database.execSQL("DROP TABLE folder_cards")
+            database.execSQL("ALTER TABLE folder_cards_new RENAME TO folder_cards")
+            database.execSQL("CREATE INDEX IF NOT EXISTS index_folder_cards_folder_id ON folder_cards(folder_id)")
+            database.execSQL("CREATE INDEX IF NOT EXISTS index_folder_cards_card_uuid ON folder_cards(card_uuid)")
+        }
+
+        /** The v5 folder_cards table, as the FolderCard entity describes it. */
+        const val FOLDER_CARDS_V5 = """
+            CREATE TABLE IF NOT EXISTS folder_cards (
+                folder_id TEXT NOT NULL,
+                card_uuid TEXT NOT NULL,
+                foil INTEGER NOT NULL DEFAULT 0,
+                quantity INTEGER NOT NULL,
+                added_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (folder_id, card_uuid, foil),
+                FOREIGN KEY (folder_id) REFERENCES folders(id) ON UPDATE NO ACTION ON DELETE CASCADE,
+                FOREIGN KEY (card_uuid) REFERENCES cards(db_uuid) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+        """
+
         fun getDatabase(context: Context): UserCardDatabase {
             return INSTANCE ?: synchronized(this) {
-                val instance = Room.databaseBuilder(
-                    context.applicationContext,
-                    UserCardDatabase::class.java,
-                    "user_cards.db"
-                )
-                .createFromAsset("cards_initial.db")  // Pre-populate with bundled cards (3922 cards + default folders)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
-                // Don't add fallbackToDestructiveMigration() here. With createFromAsset, Room
-                // would delete and re-copy the database whenever the main file's header version
-                // differs from the current one. That happens during first open and whenever the
-                // real version is still in the WAL, wiping user data or crashing with "no such table".
-                .build()
-
+                val instance = builder(context, "user_cards.db").build()
                 INSTANCE = instance
                 instance
             }
         }
+
+        /** How the app opens its database; tests open theirs the same way. */
+        fun builder(context: Context, name: String): RoomDatabase.Builder<UserCardDatabase> =
+            Room.databaseBuilder(context.applicationContext, UserCardDatabase::class.java, name)
+                // Pre-populate with bundled cards + default folders, upgraded to v5 tables
+                .createFromAsset("cards_initial.db", UPGRADE_BUNDLED_DB)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                // Don't add fallbackToDestructiveMigration() here. With createFromAsset, Room
+                // would delete and re-copy the database whenever the main file's header version
+                // differs from the current one. That happens during first open and whenever the
+                // real version is still in the WAL, wiping user data or crashing with "no such table".
     }
 }
