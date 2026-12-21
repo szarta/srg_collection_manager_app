@@ -17,12 +17,16 @@ SAIRA, SMOOCH = HERE + "fonts/SairaExtraCondensed-ExtraBold.ttf", HERE + "fonts/
 KW = {"STRIKE": (240, 230, 40), "GRAPPLE": (52, 104, 170), "SUBMISSION": (110, 60, 160),
       "POWER": (215, 45, 50), "AGILITY": (105, 190, 70), "TECHNIQUE": (240, 135, 50)}
 TOKEN_RE = re.compile(r"\b(" + "|".join(KW) + r")(?=S?\b)|([\ue000\ue001])")
-BOX = {"Strike": ((62, 62, 30), KW["STRIKE"]), "Grapple": ((225, 232, 245), (50, 85, 165)),
+BOX = {"Strike": ((137, 138, 43), KW["STRIKE"]), "Grapple": ((225, 232, 245), (50, 85, 165)),
        "Submission": ((235, 225, 245), (100, 50, 150))}
 WIN = {"A": (38, 198, 715, 603), "B": (19, 154, 734, 632), "C": (19, 143, 738, 682)}
 LAMP_DX = {"Strike": 108, "Grapple": 38, "Submission": 8}  # template lamp -> usual printed place
 SKILLS = ("power", "technique", "agility", "strike", "submission", "grapple")
 W = (255, 255, 255)
+WATERMARK = (.563, np.array([110.9, 108.7, 30.5]))  # srgpc's SRG mark: frame * .563 + this (fitted)
+COPY_ROWS = (1086, 1117)   # the copyright line's rows
+WM_LEFT = 172             # srgpc's watermark letters start here in the logo corner
+COPY_MID = 410             # printed copyright lines are centred here unless a logo is in the way
 
 
 @functools.lru_cache(None)
@@ -85,30 +89,80 @@ def copy_template():
 
 def copyright_x(orig):
     """Left edge of the printed 'Copyright' word, and how sure we are (0..1)."""
+    x, y, sure = copyright_at(orig)
+    return x, sure
+
+
+def copyright_at(orig):
+    """(x, top, sureness) of the printed 'Copyright' word."""
     t = copy_template(); h, w = t.shape
     g = np.array(orig.convert("L").crop((35, 1072, 35 + 420, 1132))).astype(float)
     v = np.lib.stride_tricks.sliding_window_view(g, (h, w))
     m = v.mean((2, 3), keepdims=True); sd = v.std((2, 3)) + 4
     s = np.einsum("ijkl,kl->ij", v - m, t) / sd
     y, x = np.unravel_index(s.argmax(), s.shape)
-    return 35 + int(x), float(s[y, x])
+    return 35 + int(x), 1072 + int(y), float(s[y, x])
 
 
-def corner_logo(orig, frame, right):
-    """Cut what's printed bottom left out of the card: keep only what differs from the frame."""
-    box = (36, 1036, right, 1149)
+def corner_logo(orig, frame, copy_x, copy_top=1090):
+    """Cut what's printed bottom left out of the card: keep only what differs from the frame.
+
+    A pixel is background when the frame explains it, alone or under the srgpc watermark.
+    Nothing is kept in the copyright line's rows from copy_x on, nor in the black rows of a
+    scan's own border."""
+    box = (36, 1036, 330, 1149)
     p = np.array(orig.crop(box)).astype(float)
     f = np.array(frame.convert("RGB").crop(box)).astype(float)
     ring = np.ones(p.shape[:2], bool); ring[12:-6, :] = False
     gain = np.clip(np.median(f[ring], 0) / np.maximum(np.median(p[ring], 0), 1), .5, 2)
-    d = np.abs(p * gain - f).max(2)
+    s, c = WATERMARK
+    plain, under = np.abs(p * gain - f).max(2), np.abs(p * gain - (s * f + c)).max(2)
+    d = np.minimum(plain, under)
+    # The watermark's letters start at x 172. Right of that a pixel the watermark explains
+    # better than the frame goes; left of it, where most logos are, only one it explains well.
+    zone = np.zeros(d.shape, bool); zone[:, WM_LEFT - box[0]:] = True
+    likely = (under + 15 < plain) & (zone | (under < 28))
+    mark = Image.fromarray((likely * 255).astype("uint8")).filter(ImageFilter.MinFilter(3))
+    mark = np.array(mark.filter(ImageFilter.MaxFilter(11))) > 0
+    d[mark & (d < np.where(zone, 75, 55))] = 0
     d = np.array(Image.fromarray(np.clip(d, 0, 255).astype("uint8")).filter(ImageFilter.GaussianBlur(3))).astype(float)
     a = Image.fromarray((np.clip((d - 26) / 18, 0, 1) * 255).astype("uint8"))
     a = a.filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.MinFilter(5)).filter(ImageFilter.GaussianBlur(1.2))
-    edge = Image.new("L", a.size, 0); edge.paste(255, (0, 3, a.width - 2, a.height - 3))
-    a = Image.fromarray(np.minimum(np.array(a), np.array(edge.filter(ImageFilter.GaussianBlur(1.5)))))
+    keep = np.ones(a.size[::-1], bool)
+    keep[max(0, copy_top - 6 - box[1]):copy_top + 26 - box[1], max(0, copy_x - 4 - box[0]):] = False
+    keep[(p.max(2) < 40).mean(1) > .6] = False          # the scan's black border
+    edge = Image.fromarray((keep * 255).astype("uint8"))
+    edge.paste(0, (0, 0, a.width, 3)); edge.paste(0, (a.width - 2, 0, a.width, a.height))
+    a = np.minimum(np.array(a), np.array(edge.filter(ImageFilter.GaussianBlur(1.5))))
+    a = Image.fromarray(drop_slivers(a))
     out = Image.fromarray(p.astype("uint8")).convert("RGBA"); out.putalpha(a)
     return out, box[:2], float((np.array(a) > 128).mean())
+
+
+def drop_slivers(alpha, min_h=9):
+    """Clear pieces of the mask shorter than min_h rows: watermark edges, not logo."""
+    on = alpha > 64; seen = np.zeros_like(on); h, w = on.shape
+    for y0, x0 in zip(*np.nonzero(on)):
+        if seen[y0, x0]:
+            continue
+        stack, part = [(y0, x0)], []; seen[y0, x0] = True
+        while stack:
+            y, x = stack.pop(); part.append((y, x))
+            for yy, xx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+                if 0 <= yy < h and 0 <= xx < w and on[yy, xx] and not seen[yy, xx]:
+                    seen[yy, xx] = True; stack.append((yy, xx))
+        ys = [y for y, _ in part]
+        if max(ys) - min(ys) + 1 < min_h:
+            for y, x in part:
+                alpha[y, x] = 0
+    return alpha
+
+
+def copy_left(logo, at):
+    """Right edge of what a logo prints in the copyright line's rows (None when nothing)."""
+    al = np.array(logo.getchannel("A"))[COPY_ROWS[0] - at[1]:COPY_ROWS[1] - at[1]]
+    cols = np.where((al > 128).sum(0) > 1)[0]
+    return at[0] + int(cols[-1]) + 8 if len(cols) else None
 
 
 def put(dr, x, top, t, f, fill, right=False, ref="H"):
@@ -162,7 +216,7 @@ def balanced(text, f, mx):
 
 
 def draw_name(dr, name, limit):
-    for cap in range(46, 33, -1):
+    for cap in range(43, 33, -1):
         if font(cap).getlength(name) <= limit:
             put(dr, 48, 128 - cap / 2, name, font(cap), W)
             return cap
@@ -175,15 +229,92 @@ def draw_name(dr, name, limit):
     return cap
 
 
-def draw_rules(im, dr, text):
-    text = re.sub(r'(^|[\s(])"', "\\1\u201c", symbols(text.upper())).replace('"', "\u201d").replace("'", "\u2019")
-    for cap in range(32, 11, -1):
-        f = font(cap); ls = balanced(text, f, 575)
-        if len(ls) * cap * 1.19 < 272:
+RULES_W, RULES_X, RULES_Y = 590, 410, 871     # widest line, centre x, centre y of the block
+PITCH = {7: 38.2, 8: 33.0}                      # printed spacing; 39.5 for 6 lines or fewer
+
+
+def wrap_to(text, f, n):
+    """Wrap to exactly n lines when any width up to RULES_W does that; the widest such width."""
+    paras = [p for p in text.split("\n") if p.strip()]
+    lines = lambda w: [l for p in paras for l in wrap(p, f, w)]
+    best = None
+    for w in range(RULES_W, 60, -2):
+        ls = lines(w)
+        if len(ls) == n and max(length(f, l) for l in ls) <= RULES_W:
+            return balanced("\n".join(paras), f, w)
+        if best is None or abs(len(ls) - n) < abs(len(best) - n):
+            best = ls
+        if len(ls) > n:
             break
-    y = 868 - len(ls) * cap * 1.19 / 2
-    for l in ls:
-        x = 413 - length(f, l) / 2
+    return best
+
+
+def match_breaks(text, f, widths):
+    """Break into len(widths) lines whose widths best match the printed ones (None: any).
+
+    Paragraphs always start a new line. Returns None when that many lines can't be made."""
+    words, ends = [], set()
+    for p in (p for p in text.split("\n") if p.strip()):
+        words += p.split(); ends.add(len(words))
+    n, m = len(widths), len(words)
+    if not 1 <= n <= m:
+        return None
+    seg = {}
+    for i in range(m):
+        for j in range(i + 1, m + 1):
+            if any(k in ends for k in range(i + 1, j)):
+                break                              # a line can't run over a paragraph's end
+            seg[i, j] = " ".join(words[i:j])
+    inf = float("inf"); best = [[inf] * (m + 1) for _ in range(n + 1)]; back = {}
+    best[0][0] = 0
+    for k in range(1, n + 1):
+        for j in range(1, m + 1):
+            for i in range(j):
+                if (i, j) not in seg or best[k - 1][i] == inf:
+                    continue
+                w = length(f, seg[i, j])
+                cost = best[k - 1][i] + (0 if widths[k - 1] is None else (w - widths[k - 1]) ** 2) + (1e7 if w > 630 else 0)
+                if cost < best[k][j]:
+                    best[k][j], back[k, j] = cost, i
+    if best[n][m] == inf:
+        return None
+    out, j = [], m
+    for k in range(n, 0, -1):
+        i = back[k, j]; out.append(seg[i, j]); j = i
+    return out[::-1]
+
+
+def draw_rules(im, dr, text, n=None, printed=None):
+    """Draws the rules text; with n, in exactly n lines when it fits at all. With printed
+    ({"tops", "widths"} from measure_lines.py) the breaks and heights follow the print."""
+    text = re.sub(r'(^|[\s(])"', "\\1\u201c", symbols(text.upper())).replace('"', "\u201d").replace("'", "\u2019")
+    tops = None
+    if printed and n and len(printed["tops"]) == n:
+        cap = 32 if n <= 7 else 30; f = font(cap)
+        ls = match_breaks(text, f, [w and w * cap / 32 for w in printed["widths"]])
+        if ls:
+            tops = printed["tops"]
+    if tops:
+        pitch = None
+    elif n:
+        top = 32 if n <= 7 else 30
+        for cap in range(top, 11, -1):
+            f = font(cap); ls = wrap_to(text, f, n)
+            if len(ls) == n:
+                break
+        pitch = PITCH.get(len(ls), 39.5) * cap / top
+    else:
+        for cap in range(32, 11, -1):
+            f = font(cap); ls = balanced(text, f, 575)
+            if len(ls) * cap * 1.23 < 272:
+                break
+        pitch = cap * 1.23
+    y = RULES_Y - ((len(ls) - 1) * pitch + cap) / 2 if pitch else 0
+    quoted = False                                   # a card name in quotes keeps its words white
+    for li, l in enumerate(ls):
+        if tops:                                     # a measured top is an icon's when the line has one
+            y = tops[li] + (round(1.42 * cap) - cap) / 2 * (STOP in l or SPOT in l)
+        x = RULES_X - length(f, l) / 2
         for p in filter(None, TOKEN_RE.split(l)):
             if p in ICON:
                 file, h, adv = ICON[p]; ic = layer(file); hh = round(h * cap)
@@ -191,12 +322,14 @@ def draw_rules(im, dr, text):
                 im.alpha_composite(ic, (round(x + (adv * cap - ic.width) / 2), round(y + cap / 2 - hh / 2)))
                 x += adv * cap
             else:
-                put(dr, x, y, p, f, KW.get(p, W)); x += f.getlength(p)
-        y += cap * 1.19
+                put(dr, x, y, p, f, W if quoted else KW.get(p, W)); x += f.getlength(p)
+                for ch in re.findall("[\u201c\u201d]", p):
+                    quoted = ch == "\u201c"
+        y += pitch or 0
     return cap, len(ls)
 
 
-def draw(c, layout, credit=None, quality=45):
+def draw(c, layout, credit=None, quality=45, lines=None, printed=None):
     """Returns (aligned original, drawn card, facts for checking)."""
     lay, score, box, _, window = layout
     k = c["atk_type"]; info = {"layout": lay}
@@ -216,30 +349,57 @@ def draw(c, layout, credit=None, quality=45):
     if c.get("is_stop"):
         m.alpha_composite(layer(f"stop_{k.lower()}.webp"))
 
-    cx, sure = copyright_x(o); info["copyright_x"], info["copyright_sure"] = cx, round(sure, 2)
-    left = None; shared = badge(c)
+    cx, cy, sure = copyright_at(o); info["copyright_x"], info["copyright_sure"] = cx, round(sure, 2)
+    left = 48; shared = badge(c)
     if shared:
         t = layer(shared).resize((74, 74), Image.LANCZOS); m.alpha_composite(t, (48, 1056)); left = 130
     elif c.get("logos") or c.get("requirements"):
-        right = cx - 3 if sure > .5 else 150
-        lg, at, cover = corner_logo(o, frame, max(80, min(right, 290)))
-        info["logo_cover"] = round(cover, 3); m.alpha_composite(lg, at); left = max(80, min(right, 290)) + 3
+        lg, at, cover = corner_logo(o, frame, cx if sure > .5 else 150, cy if sure > .5 else 1090)
+        info["logo_cover"] = round(cover, 3); m.alpha_composite(lg, at); left = copy_left(lg, at) or 48
 
     dr = ImageDraw.Draw(m); name = printed_name(c["name"]).upper().replace("'", "\u2019")
     f = font(27); typ = k.upper(); tw = f.getlength(typ); play = {"Followup": "FOLLOW UP"}.get(c["play_order"], c["play_order"].upper())
     info["name_cap"] = draw_name(dr, name, 774 - max(tw, f.getlength(play)) - 14 - 48)
     put(dr, 774, 93, play, f, W, True)
     dr.rectangle((774 - tw - 4, 127, 776, 162), fill=BOX[k][0]); put(dr, 774, 131, typ, f, BOX[k][1], True)
-    info["text_cap"], info["lines"] = draw_rules(m, dr, c["card_text"] or "")
+    info["text_cap"], info["lines"] = draw_rules(m, dr, c["card_text"] or "", lines, printed)
     num = f"#{c['deck_card_number']:02d}"; put(dr, 767, 1089, num, font(34), W, True)
     if credit:
-        t = f"Copyright SRG Universe {credit[0]}. Illustrated By {credit[1]}."; end = 767 - font(34).getlength(num) - 10
+        t = credit_line(*credit); end = 767 - font(34).getlength(num) - 10
         for cap in (17, 16, 15, 14, 13, 12):
             f = font(cap, SMOOCH, 800, "C"); tw = f.getlength(t)
-            if tw <= end - (left or 48):
+            if tw <= end - left:
                 break
-        put(dr, left if left else max(48, 390 - tw / 2), 1093, t, f, W, ref="C")
+        put(dr, min(max(left, COPY_MID - tw / 2), end - tw), 1093, t, f, W, ref="C")
     return o, m.convert("RGB"), info
+
+
+def credit_line(year, artist=None, photo=False):
+    """The printed copyright line, from get-diced's art_year, artist and art_photo."""
+    t = f"Copyright SRG Universe {year}."
+    return f"{t} {'Photo' if photo else 'Illustrated'} By {artist}." if artist else t
+
+
+def credit_of(c):
+    """draw()'s credit argument for a card, or None when get-diced has no year for it."""
+    return (c["art_year"], c.get("artist"), c.get("art_photo", False)) if c.get("art_year") else None
+
+
+@functools.lru_cache(None)
+def text_lines():
+    """db_uuid -> printed lines of rules text (measure_lines.py)."""
+    return json.load(open(HERE + "text_lines.json"))
+
+
+@functools.lru_cache(None)
+def text_layout():
+    """db_uuid -> {"tops", "widths"} of the printed lines, where measured (measure_lines.py)."""
+    return json.load(open(HERE + "text_layout.json"))
+
+
+@functools.lru_cache(None)
+def load_lay():
+    return json.load(open(HERE + "layouts.json"))
 
 
 def load():
@@ -254,7 +414,8 @@ if __name__ == "__main__":
     pick = [by[n] for n in sys.argv[1:]]
     s = Image.new("RGB", (1000, 720 * len(pick)), (90, 90, 90))
     for i, c in enumerate(pick):
-        o, m, info = draw(c, lay[c["db_uuid"]], ("2024", "Test Artist")); print(c["name"], info)
+        o, m, info = draw(c, lay[c["db_uuid"]], credit_of(c), lines=text_lines().get(c["db_uuid"]),
+                       printed=text_layout().get(c["db_uuid"])); print(c["name"], info)
         for j, im in enumerate((o, m)):
             s.paste(im.resize((492, 704), Image.LANCZOS), (j * 500 + 4, i * 720 + 8))
     s.save("mockup.png")

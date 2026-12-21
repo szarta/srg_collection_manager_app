@@ -126,6 +126,31 @@ are drawn with the current one.
 
 When a card's image is replaced, rerun steps 2 and 3 for it and look at it again.
 
+### Rules text follows the print: `text_lines.json`, `text_layout.json`
+
+Lines of rules text are game data (Wall Of Text and Simple Chuck count them), so a drawn
+card prints exactly the printed number of lines. `card_frames/measure_lines.py` writes:
+
+- `text_lines.json`: lines per card. get-diced's `text_lines_count` wins, then
+  `read_by_eye.json` (cards whose measurement looked irregular, read off the card), then
+  the measurement (499 of 501 typed counts agree with it).
+- `text_layout.json`: where each printed line sits and how wide it is. `draw_rules()`
+  picks the line breaks whose widths best match (the font's widths match the print's to
+  within 1%) and puts each line at its printed height, paragraph gaps included.
+
+Without a layout the text is wrapped to the line count, centred on y 871, lines 39.5 apart
+(38.2 for 7 lines; 8 lines use cap 30, 33 apart). Words inside quotes, such as a card name,
+are never coloured as keywords.
+
+### srgpc's watermark in the logo corner
+
+About 91% of our images carry srgpc's translucent SRG mark: frame × 0.563 + (111, 109, 30).
+`corner_logo()` counts a pixel as background when the frame explains it with or without
+the mark; right of x 172, where the mark's letters start and few logos reach, it is
+stricter. Pieces under 9 rows high are dropped, and nothing is cut from the printed
+copyright line's rows. Only 58 of 695 logo ids have a clean (unwatermarked) card, so one
+shared cut per logo has to wait for clean scans.
+
 ### Symbols in rules text
 
 Cards print a small Stop sign or spotlight in the text for the noun, and the
@@ -144,6 +169,8 @@ are cut out of the card image by `corner_logo()`.
 
 ## Open
 
+- Cards that print logos or gimmick icons inside the rules text are kept whole
+  (`whole_image.json`).
 - Dark logos (about 15 cards, such as Rerouting and Sedation Medication) don't
   cut out. A competitor's logo is the same on all of their cards, so use one
   shared file per id in `cards/logos.yaml` instead of cutting each card.
