@@ -37,16 +37,29 @@ def bright_rows(o):
     return text_mask(o).mean(1)
 
 
+CENTRE = 315                         # printed lines are centred here in widths()'s box (1-99%: 304-329)
+HIGH = 150                           # lines starting above this row are clear of srgpc's watermark
+
+
 def widths(o, v, stop):
-    """Printed width of each line (None where a Stop sign or the box edge is in the way)."""
-    wide = (95, BOX[1], 731, BOX[3]); m = text_mask(o, wide); out = []
+    """Printed width of each line. Where a Stop sign, a watermark or the box edge is in the way
+    at one end of a line high in the box, twice the other end's distance from the card's
+    centre; None otherwise."""
+    wide = (95, BOX[1], 731, BOX[3]); m = text_mask(o, wide); ends = []
     for a, b in v:
         cols = np.where(m[a:b].sum(0) > 1)[0]
-        if not len(cols) or cols[0] < 3 or cols[-1] > m.shape[1] - 4 or (stop and a < 60 and cols[-1] > 580):
-            out.append(None)
-        else:
-            out.append(int(cols[-1] - cols[0] + 1))
-    return out
+        if not len(cols):
+            ends.append((None, None)); continue
+        left = cols[0] if cols[0] >= 3 else None
+        right = cols[-1] if cols[-1] <= m.shape[1] - 4 and not (stop and a < 60 and cols[-1] > 580) else None
+        if a > HIGH and (left is None or right is None):  # srgpc's watermark spills over both ends down here
+            left = right = None
+        ends.append((left, right))
+    mids = [(l + r) / 2 for l, r in ends if l is not None and r is not None]
+    mid = float(np.median(mids)) if mids else CENTRE
+    return [int(r - l + 1) if l is not None and r is not None else
+            int(2 * (mid - l) + 1) if l is not None else
+            int(2 * (r - mid) + 1) if r is not None else None for l, r in ends]
 
 
 def skip_top_border(frac, on):

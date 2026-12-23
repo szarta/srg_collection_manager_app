@@ -16,7 +16,7 @@ CARDS = os.path.expanduser(os.environ.get("GET_DICED_DIR", "~/data/srg_card_sear
 SAIRA, SMOOCH = HERE + "fonts/SairaExtraCondensed-ExtraBold.ttf", HERE + "fonts/SmoochSans.ttf"
 KW = {"STRIKE": (240, 230, 40), "GRAPPLE": (52, 104, 170), "SUBMISSION": (110, 60, 160),
       "POWER": (215, 45, 50), "AGILITY": (105, 190, 70), "TECHNIQUE": (240, 135, 50)}
-TOKEN_RE = re.compile(r"\b(" + "|".join(KW) + r")(?=S?\b)|([\ue000\ue001])")
+TOKEN_RE = re.compile(r"\b((?:" + "|".join(KW) + r")S?)\b|([\ue000\ue001])")   # the print colours a plural's S too
 BOX = {"Strike": ((137, 138, 43), KW["STRIKE"]), "Grapple": ((225, 232, 245), (50, 85, 165)),
        "Submission": ((235, 225, 245), (100, 50, 150))}
 WIN = {"A": (38, 198, 715, 603), "B": (19, 154, 734, 632), "C": (19, 143, 738, 682)}
@@ -229,6 +229,9 @@ def draw_name(dr, name, limit):
     return cap
 
 
+STAT_RE = re.compile(r"^\s*[+-]\d+ TO ")
+SHRINK = 2000         # draw_rules: cost of one point smaller text, against match_breaks' costs
+RUN_ON = 6000          # match_breaks: cost of running one sentence on past a line break in our data
 RULES_W, RULES_X, RULES_Y = 590, 410, 871     # widest line, centre x, centre y of the block
 PITCH = {7: 38.2, 8: 33.0}                      # printed spacing; 39.5 for 6 lines or fewer
 
@@ -252,19 +255,26 @@ def wrap_to(text, f, n):
 def match_breaks(text, f, widths):
     """Break into len(widths) lines whose widths best match the printed ones (None: any).
 
-    Paragraphs always start a new line. Returns None when that many lines can't be made."""
-    words, ends = [], set()
-    for p in (p for p in text.split("\n") if p.strip()):
-        words += p.split(); ends.add(len(words))
+    Paragraphs start a new line, except that one sentence may run on into the next where the
+    print does (our data has line breaks the print doesn't); stat lines ("+2 TO POWER") always
+    stand alone. Returns (lines, cost; 1e7 or more when a line runs past the box), or None when
+    that many lines can't be made."""
+    words, ends, soft = [], set(), set()
+    paras = [p for p in text.split("\n") if p.strip()]
+    for i, p in enumerate(paras):
+        words += p.split(); soft.add(len(words))
+        if STAT_RE.match(p) or i + 1 == len(paras) or STAT_RE.match(paras[i + 1]) or p.rstrip()[-1:] not in ".!":
+            ends.add(len(words))
     n, m = len(widths), len(words)
+    limit = max([630] + [w + 8 for w in widths if w])  # the print's widest line fits the box
     if not 1 <= n <= m:
         return None
-    seg = {}
+    seg, runs = {}, {}
     for i in range(m):
         for j in range(i + 1, m + 1):
             if any(k in ends for k in range(i + 1, j)):
                 break                              # a line can't run over a paragraph's end
-            seg[i, j] = " ".join(words[i:j])
+            seg[i, j] = " ".join(words[i:j]); runs[i, j] = sum(k in soft for k in range(i + 1, j))
     inf = float("inf"); best = [[inf] * (m + 1) for _ in range(n + 1)]; back = {}
     best[0][0] = 0
     for k in range(1, n + 1):
@@ -272,8 +282,9 @@ def match_breaks(text, f, widths):
             for i in range(j):
                 if (i, j) not in seg or best[k - 1][i] == inf:
                     continue
-                w = length(f, seg[i, j])
-                cost = best[k - 1][i] + (0 if widths[k - 1] is None else (w - widths[k - 1]) ** 2) + (1e7 if w > 630 else 0)
+                w = length(f, seg[i, j])           # an unmeasured line: the print ends lines at a sentence
+                fit = (0 if seg[i, j][-1] in ".:" or j == m else 2500) if widths[k - 1] is None else (w - widths[k - 1]) ** 2
+                cost = best[k - 1][i] + fit + RUN_ON * runs[i, j] + (1e7 if w > limit else 0)
                 if cost < best[k][j]:
                     best[k][j], back[k, j] = cost, i
     if best[n][m] == inf:
@@ -281,7 +292,14 @@ def match_breaks(text, f, widths):
     out, j = [], m
     for k in range(n, 0, -1):
         i = back[k, j]; out.append(seg[i, j]); j = i
-    return out[::-1]
+    return out[::-1], best[n][m]
+
+
+def icon_top(tops, i, step):
+    """Whether measured line i's top is an icon's: it sits higher than its neighbours' spacing puts it."""
+    near = [tops[i - 1] + step] if i else []
+    near += [tops[i + 1] - step] if i + 1 < len(tops) else []
+    return bool(near) and tops[i] < min(near) - 3
 
 
 def draw_rules(im, dr, text, n=None, printed=None):
@@ -290,10 +308,11 @@ def draw_rules(im, dr, text, n=None, printed=None):
     text = re.sub(r'(^|[\s(])"', "\\1\u201c", symbols(text.upper())).replace('"', "\u201d").replace("'", "\u2019")
     tops = None
     if printed and n and len(printed["tops"]) == n:
-        cap = 32 if n <= 7 else 30; f = font(cap)
-        ls = match_breaks(text, f, [w and w * cap / 32 for w in printed["widths"]])
-        if ls:
-            tops = printed["tops"]
+        top = 32 if n <= 7 else 30
+        tries = [(r[1] * (top / cap) ** 2 + SHRINK * (top - cap), cap, r[0]) for cap in range(top, top - 3, -1)
+                 if (r := match_breaks(text, font(cap), [w and w * cap / 32 for w in printed["widths"]]))]
+        if tries:                                  # the print's breaks a little smaller, not other breaks
+            _, cap, ls = min(tries); f = font(cap); tops = printed["tops"]
     if tops:
         pitch = None
     elif n:
@@ -311,9 +330,11 @@ def draw_rules(im, dr, text, n=None, printed=None):
         pitch = cap * 1.23
     y = RULES_Y - ((len(ls) - 1) * pitch + cap) / 2 if pitch else 0
     quoted = False                                   # a card name in quotes keeps its words white
+    if tops:
+        gaps = sorted(b - a for a, b in zip(tops, tops[1:])); step = gaps[len(gaps) // 2] if gaps else 0
     for li, l in enumerate(ls):
         if tops:                                     # a measured top is an icon's when the line has one
-            y = tops[li] + (round(1.42 * cap) - cap) / 2 * (STOP in l or SPOT in l)
+            y = tops[li] + (round(1.42 * cap) - cap) / 2 * ((STOP in l or SPOT in l) and icon_top(tops, li, step))
         x = RULES_X - length(f, l) / 2
         for p in filter(None, TOKEN_RE.split(l)):
             if p in ICON:
@@ -322,7 +343,7 @@ def draw_rules(im, dr, text, n=None, printed=None):
                 im.alpha_composite(ic, (round(x + (adv * cap - ic.width) / 2), round(y + cap / 2 - hh / 2)))
                 x += adv * cap
             else:
-                put(dr, x, y, p, f, W if quoted else KW.get(p, W)); x += f.getlength(p)
+                put(dr, x, y, p, f, W if quoted else KW.get(p, KW.get(p[:-1], W))); x += f.getlength(p)
                 for ch in re.findall("[\u201c\u201d]", p):
                     quoted = ch == "\u201c"
         y += pitch or 0

@@ -137,6 +137,20 @@ card prints exactly the printed number of lines. `card_frames/measure_lines.py` 
 - `text_layout.json`: where each printed line sits and how wide it is. `draw_rules()`
   picks the line breaks whose widths best match (the font's widths match the print's to
   within 1%) and puts each line at its printed height, paragraph gaps included.
+  Where a Stop sign, the box edge or srgpc's watermark hides one end of a line, its width
+  is twice the other end's distance from the card's centre (lines are centred within a
+  few pixels); low in the box, where the watermark can reach both ends, it stays unknown.
+
+How the breaks are chosen (Brandon's review of the #1s, 2026-12-23):
+
+- A line may be as wide as the print's widest line. When the print's breaks don't fit our
+  font, the text goes up to 2 points smaller with the same breaks, rather than other breaks.
+- Our data has line breaks the print doesn't ("…discard pile.\nYour opponent…"). A
+  sentence may run on past one when the print's widths call for it; stat lines
+  ("+2 TO POWER") always stand alone.
+- An unmeasured line prefers to end at a sentence ("STOP ANY LEAD GRAPPLE." on its own).
+- A line with a Stop or spotlight icon is moved down for the icon only when its measured
+  top sits above the line spacing (the icon's top was measured, not the text's).
 
 Without a layout the text is wrapped to the line count, centred on y 871, lines 39.5 apart
 (38.2 for 7 lines; 8 lines use cap 30, 33 apart). Words inside quotes, such as a card name,
