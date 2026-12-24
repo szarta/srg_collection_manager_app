@@ -94,14 +94,27 @@ def copyright_x(orig):
 
 
 def copyright_at(orig):
-    """(x, top, sureness) of the printed 'Copyright' word."""
+    """(x, top, sureness) of the printed 'Copyright' word.
+
+    Looks in the usual rows first. Some prints and photos sit the line lower (CBD Max
+    Strength's credit starts at y 1103, past the usual band's last row), so when the usual
+    rows find nothing sure, it looks again in a taller band."""
+    best = _copyright_in(orig, 1072, 1132)
+    if best[2] <= .5:
+        wide = _copyright_in(orig, 1060, 1145)
+        if wide[2] > best[2]:
+            best = wide
+    return best
+
+
+def _copyright_in(orig, y0, y1):
     t = copy_template(); h, w = t.shape
-    g = np.array(orig.convert("L").crop((35, 1072, 35 + 420, 1132))).astype(float)
+    g = np.array(orig.convert("L").crop((35, y0, 35 + 420, y1))).astype(float)
     v = np.lib.stride_tricks.sliding_window_view(g, (h, w))
     m = v.mean((2, 3), keepdims=True); sd = v.std((2, 3)) + 4
     s = np.einsum("ijkl,kl->ij", v - m, t) / sd
     y, x = np.unravel_index(s.argmax(), s.shape)
-    return 35 + int(x), 1072 + int(y), float(s[y, x])
+    return 35 + int(x), y0 + int(y), float(s[y, x])
 
 
 def corner_logo(orig, frame, copy_x, copy_top=1090):
@@ -129,7 +142,9 @@ def corner_logo(orig, frame, copy_x, copy_top=1090):
     a = Image.fromarray((np.clip((d - 26) / 18, 0, 1) * 255).astype("uint8"))
     a = a.filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.MinFilter(5)).filter(ImageFilter.GaussianBlur(1.2))
     keep = np.ones(a.size[::-1], bool)
-    keep[max(0, copy_top - 6 - box[1]):copy_top + 26 - box[1], max(0, copy_x - 4 - box[0]):] = False
+    # Right of the credit's start, nothing from its top down is logo: the printed credit's
+    # lower edge (and a photo's taller line) would otherwise show under the redrawn one.
+    keep[max(0, copy_top - 6 - box[1]):, max(0, copy_x - 4 - box[0]):] = False
     keep[(p.max(2) < 40).mean(1) > .6] = False          # the scan's black border
     edge = Image.fromarray((keep * 255).astype("uint8"))
     edge.paste(0, (0, 0, a.width, 3)); edge.paste(0, (a.width - 2, 0, a.width, a.height))
