@@ -1,4 +1,4 @@
-"""redraw.py BATCHDIR uuid=SRC[:alt][:scan] ...
+"""redraw.py BATCHDIR uuid=SRC[:alt][:scan][:std] ...
 
 Redraw cards in our frame with the art from SRC, writing BATCHDIR/out/<uuid>.png
 and a side-by-side BATCHDIR/out/<uuid>.jpg (source | redraw).
@@ -7,7 +7,8 @@ SRC is a file in the Facebook cache copy (WORK/fb, cropped by its index), or an
 absolute path: the non-black area is cropped automatically; with :scan the
 whole image is used (Brandon's 1600x2240 scans). :alt measures the art window
 afresh instead of reusing the saved one (use it whenever the source isn't the
-picture the window was saved from).
+picture the window was saved from). :std uses the layout's standard window
+(when the measured one runs into the frame below the art).
 
 NOPR="uuid ..." skips the stored print line layout for those cards (when the
 old print's line widths wrap the new text badly).
@@ -50,8 +51,8 @@ nopr = os.environ.get("NOPR", "")
 idx = None
 for arg in sys.argv[2:]:
     u, f = arg.split("=", 1)
-    fresh, scan = ":alt" in f, ":scan" in f
-    f = f.replace(":alt", "").replace(":scan", "")
+    fresh, scan, std = ":alt" in f, ":scan" in f, ":std" in f
+    f = f.replace(":alt", "").replace(":scan", "").replace(":std", "")
     c = cards[u]
     if f.startswith("/"):
         im = Image.open(f).convert("RGB")
@@ -76,7 +77,10 @@ for arg in sys.argv[2:]:
     if L is None:
         print("no layout", c["name"])
         continue
-    if saved.get(u) and len(saved[u]) >= 5 and not fresh:
+    if std:
+        L = L[:4] + [list(d.WIN[L[0]])]
+        how = "standard window"
+    elif saved.get(u) and len(saved[u]) >= 5 and not fresh:
         L = L[:4] + [saved[u][4]]
         how = "saved window"
     else:

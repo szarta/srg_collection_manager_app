@@ -9,7 +9,7 @@ get-diced checkout (default `~/data/srg_card_search_website`).
 | Script | Does | Venv |
 |---|---|---|
 | `bigger_source.py BATCH uuid…` | larger of our picture and the SRG store's; writes `BATCH/args.txt` | get-diced's |
-| `redraw.py BATCH uuid=SRC[:alt][:scan]…` | redraw in our frame: `BATCH/out/<uuid>.png` and a side-by-side `.jpg` | Pillow + numpy |
+| `redraw.py BATCH uuid=SRC[:alt][:scan][:std]…` | redraw in our frame: `BATCH/out/<uuid>.png` and a side-by-side `.jpg` | Pillow + numpy |
 | `sheets.py BATCH uuid…` | four side-by-sides a sheet, for review | Pillow |
 | `install.py BATCH pic.png=uuid…` | install into get-diced's images (all sizes), old files kept in `BATCH/old/` | get-diced's |
 | `listnum.py N` | Facebook cache matches for main deck #N | get-diced's |
