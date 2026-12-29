@@ -45,3 +45,5 @@ app/src/main/assets/mobile/
 __pycache__/
 card_frames/mockup*.png
 credits_ocr/reads/
+text_ocr/crops/
+text_ocr/reads/
