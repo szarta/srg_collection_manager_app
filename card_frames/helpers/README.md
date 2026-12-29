@@ -14,6 +14,7 @@ get-diced checkout (default `~/data/srg_card_search_website`).
 | `install.py BATCH pic.png=uuid…` | install into get-diced's images (all sizes), old files kept in `BATCH/old/` | get-diced's |
 | `listnum.py N` | Facebook cache matches for main deck #N | get-diced's |
 | `pair.py OUT "cachefile=Card Name"…` | cache copy beside ours | Pillow |
+| `crossref.py N` | main deck #N against srgpc.net and the SRG store: bad/missing links, name, text and credit differences → `WORK/xref/NN.json` | get-diced's |
 
 A batch: `bigger_source.py` (or name cache files / scans yourself),
 `redraw.py`, `sheets.py`, look at every sheet, `install.py`, then get-diced's
