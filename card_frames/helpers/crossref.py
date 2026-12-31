@@ -15,6 +15,7 @@ bigger_source.py). Writes WORK/xref/NN.json and prints a summary:
                         cards are listed too: check them by eye)
 
 Alt arts count as using a link but are not compared. Run with get-diced's venv.
+LOGOLESS=1 checks only cards without logos (#28–#30 are mostly competitor finishes).
 """
 import html
 import json
@@ -104,6 +105,7 @@ def srg_page(u):
 
 
 cards = [c for c in common.load_cards() if c.get("deck_card_number") == N and c.get("card_type") == "MainDeckCard"]
+if os.environ.get("LOGOLESS"): cards = [c for c in cards if not c.get("logos")]
 ours = [c for c in cards if not c.get("alt_art_of")]
 alts = [c for c in cards if c.get("alt_art_of")]
 out = {k: [] for k in ("pc_bad", "srg_bad", "pc_name", "srg_name", "pc_text", "nolink_pc", "nolink_srg", "nocredit", "srg_text", "srg_artist")}
